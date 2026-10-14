@@ -2,7 +2,36 @@
 
 Demo cho tiểu luận giữa kỳ, đề tài **RESTful Web Services**: một API quản lý kho thực phẩm (sản phẩm, danh mục, nhập/xuất kho, người dùng) được bảo mật bằng **JWT**, kèm front-end web, tài liệu **OpenAPI/Swagger**, bộ **Postman collection**, **test tự động** và một endpoint **GraphQL** để so sánh với REST.
 
-> Thư mục này độc lập với đồ án Công nghệ Phần mềm ở thư mục gốc của repo, không dùng chung code hay database với nó.
+## Giới thiệu
+
+### Trang web làm gì?
+
+FreshStock là phần mềm quản lý kho cho một cửa hàng hoặc kho thực phẩm nhỏ (rau củ, trái cây, thịt cá, đồ khô, sữa...). Người dùng có thể:
+
+- Xem danh sách sản phẩm, tìm kiếm, lọc **hàng sắp hết** hoặc **sắp hết hạn**
+- **Nhập kho / xuất kho**, mỗi lần đều được lưu lịch sử
+- Thêm, sửa, xoá sản phẩm và danh mục
+- Xuất danh sách ra file CSV (mở được bằng Excel)
+
+### Ai dùng?
+
+Có 3 vai trò với quyền khác nhau:
+
+| Vai trò | Được làm gì |
+|---|---|
+| 👑 Admin | Toàn quyền: xoá dữ liệu, quản lý tài khoản |
+| 🧑‍🔧 Staff (nhân viên kho) | Thêm/sửa sản phẩm, nhập/xuất kho |
+| 👀 Viewer (người xem) | Chỉ xem |
+
+### Liên quan gì đến đề tài RESTful?
+
+Quản lý kho chỉ là "bối cảnh". Mục đích chính là **minh hoạ cách xây dựng và sử dụng một RESTful API**:
+
+- Mọi thao tác trên web đều là một lời gọi API: **GET** để xem, **POST** để thêm, **PUT/PATCH** để sửa, **DELETE** để xoá.
+- Đăng nhập nhận về **JWT token**, và mọi request sau đó phải gửi kèm token này. Không có token thì bị từ chối (401), không đủ quyền thì cũng bị từ chối (403).
+- Khung **HTTP Inspector** bên phải màn hình hiện từng request/response, để người xem thấy API hoạt động thế nào.
+- Có thêm tab so sánh **REST và GraphQL**, và tab **JWT** để xem bên trong token.
+- API được test bằng **Postman**, **Swagger** (trang `/api-docs`) và **test tự động**.
 
 ## Mục lục
 
