@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FreshStock – RESTful API Demo</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ========== Màn hình đăng nhập ========== -->
+  <section id="login-view" class="login-view">
+    <div class="login-card">
+      <h1>🥬 FreshStock</h1>
+      <p class="muted">Front-end demo tiêu thụ <strong>RESTful API</strong> bảo mật bằng <strong>JWT</strong></p>
+      <form id="login-form" autocomplete="on">
+        <label>Email <input name="email" type="email" required value="staff@freshstock.local" /></label>
+        <label>Mật khẩu <input name="password" type="password" required value="Staff@123" /></label>
+        <button type="submit" class="primary">Đăng nhập</button>
+        <p id="login-error" class="error" hidden></p>
+      </form>
+      <div class="quick-login">
+        <span class="muted">Đăng nhập nhanh:</span>
+        <button data-quick="admin">admin</button>
+        <button data-quick="staff">staff</button>
+        <button data-quick="viewer">viewer</button>
+      </div>
+      <p class="muted small">
+        Tài liệu API: <a href="/api-docs" target="_blank">Swagger UI</a> ·
+        <a href="/api/v1" target="_blank">API root</a>
+      </p>
+    </div>
+  </section>
+
+  <!-- ========== Ứng dụng chính ========== -->
+  <section id="app-view" hidden>
+    <header class="topbar">
+      <div class="brand">🥬 FreshStock <span class="muted small">REST demo</span></div>
+      <nav class="tabs">
+        <button data-tab="products" class="active">Sản phẩm</button>
+        <button data-tab="categories">Danh mục</button>
+        <button data-tab="users" data-role="admin">Người dùng</button>
+        <button data-tab="graphql">REST vs GraphQL</button>
+        <button data-tab="token">JWT</button>
+      </nav>
+      <div class="whoami">
+        <span id="who"></span>
+        <span id="token-timer" class="badge" title="Thời gian còn lại của access token"></span>
+        <button id="logout-btn">Đăng xuất</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <main>
+        <!-- ---- Products ---- -->
+        <section data-panel="products">
+          <div class="toolbar">
+            <input id="f-q" placeholder="Tìm tên / SKU..." />
+            <select id="f-category"><option value="">Tất cả danh mục</option></select>
+            <select id="f-sort">
+              <option value="">Sắp xếp: mặc định</option>
+              <option value="name">Tên A→Z</option>
+              <option value="-price">Giá giảm dần</option>
+              <option value="price">Giá tăng dần</option>
+              <option value="quantity">Tồn kho tăng dần</option>
+              <option value="expiryDate">Hạn sử dụng gần nhất</option>
+            </select>
+            <label class="inline"><input type="checkbox" id="f-low" /> Sắp hết hàng</label>
+            <label class="inline"><input type="checkbox" id="f-expiring" /> Hết hạn trong 7 ngày</label>
+            <span class="spacer"></span>
+            <button id="export-csv" title="GET /products với Accept: text/csv">⬇ CSV</button>
+            <button id="new-product" class="primary" data-role="staff">+ Sản phẩm</button>
+          </div>
+          <table class="grid">
+            <thead>
+              <tr><th>SKU</th><th>Tên</th><th>Danh mục</th><th class="num">Giá</th><th class="num">Tồn</th><th>HSD</th><th></th></tr>
+            </thead>
+            <tbody id="product-rows"></tbody>
+          </table>
+          <div class="pager">
+            <button id="prev-page">‹ Trước</button>
+            <span id="page-info"></span>
+            <button id="next-page">Sau ›</button>
+          </div>
+        </section>
+
+        <!-- ---- Categories ---- -->
+        <section data-panel="categories" hidden>
+          <div class="toolbar">
+            <form id="category-form" class="inline-form" data-role="staff">
+              <input name="name" placeholder="Tên danh mục" required />
+              <input name="description" placeholder="Mô tả" />
+              <button class="primary">+ Thêm</button>
+            </form>
+          </div>
+          <table class="grid">
+            <thead><tr><th>ID</th><th>Tên</th><th>Mô tả</th><th class="num">Số SP</th><th></th></tr></thead>
+            <tbody id="category-rows"></tbody>
+          </table>
+        </section>
+
+        <!-- ---- Users ---- -->
+        <section data-panel="users" hidden>
+          <table class="grid">
+            <thead><tr><th>ID</th><th>Email</th><th>Tên</th><th>Vai trò</th><th></th></tr></thead>
+            <tbody id="user-rows"></tbody>
+          </table>
+        </section>
+
+        <!-- ---- REST vs GraphQL ---- -->
+        <section data-panel="graphql" hidden>
+          <p class="muted">
+            Cùng một nhu cầu: <em>“Lấy các sản phẩm sắp hết hàng, kèm tên danh mục và lần nhập/xuất gần nhất”</em>.
+            REST cần <strong>1 + N</strong> request tới nhiều URL; GraphQL chỉ cần <strong>1</strong> request tới <code>POST /graphql</code>.
+          </p>
+          <div class="compare">
+            <div>
+              <h3>REST</h3>
+              <button id="run-rest" class="primary">Chạy bằng REST</button>
+              <pre id="rest-result" class="code"></pre>
+            </div>
+            <div>
+              <h3>GraphQL</h3>
+              <textarea id="gql-query" spellcheck="false">{
+  products(lowStock: true) {
+    name
+    quantity
+    category { name }
+    stockMovements(last: 1) { type quantity createdAt }
+  }
+}</textarea>
+              <button id="run-gql" class="primary">Chạy bằng GraphQL</button>
+              <pre id="gql-result" class="code"></pre>
+            </div>
+          </div>
+        </section>
+
+        <!-- ---- JWT ---- -->
+        <section data-panel="token" hidden>
+          <p class="muted">
+            JWT gồm 3 phần <code>header.payload.signature</code> mã hoá Base64URL. Payload <strong>chỉ được ký, không được mã hoá</strong>
+            — ai cũng đọc được, nên không bao giờ đặt dữ liệu nhạy cảm vào đây.
+          </p>
+          <div class="jwt-parts">
+            <div><h4>Header</h4><pre id="jwt-header" class="code"></pre></div>
+            <div><h4>Payload</h4><pre id="jwt-payload" class="code"></pre></div>
+          </div>
+          <h4>Token thô</h4>
+          <pre id="jwt-raw" class="code wrap"></pre>
+          <div class="toolbar">
+            <button id="refresh-now">Gọi POST /auth/refresh ngay</button>
+            <button id="tamper">Thử gửi token đã bị sửa payload</button>
+          </div>
+          <pre id="jwt-test" class="code"></pre>
+        </section>
+      </main>
+
+      <!-- ---- HTTP inspector ---- -->
+      <aside class="inspector">
+        <div class="inspector-head">
+          <strong>HTTP Inspector</strong>
+          <button id="clear-log" class="small">Xoá</button>
+        </div>
+        <ol id="http-log"></ol>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ========== Drawer chi tiết sản phẩm ========== -->
+  <div id="drawer" class="drawer" hidden>
+    <div class="drawer-body">
+      <button class="close" id="drawer-close">✕</button>
+      <h2 id="d-title"></h2>
+      <p class="muted small" id="d-meta"></p>
+      <form id="edit-form" class="form-grid"></form>
+      <div id="d-actions" class="toolbar"></div>
+      <h3>Nhập / xuất kho</h3>
+      <form id="movement-form" class="inline-form">
+        <select name="type"><option value="IN">Nhập (IN)</option><option value="OUT">Xuất (OUT)</option></select>
+        <input name="quantity" type="number" min="1" value="5" required />
+        <input name="note" placeholder="Ghi chú" />
+        <button class="primary">Ghi nhận</button>
+      </form>
+      <table class="grid compact">
+        <thead><tr><th>Thời gian</th><th>Loại</th><th class="num">SL</th><th class="num">Tồn sau</th><th>Người thực hiện</th><th>Ghi chú</th></tr></thead>
+        <tbody id="movement-rows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ========== Modal tạo sản phẩm ========== -->
+  <dialog id="create-dialog">
+    <form id="create-form" method="dialog" class="form-grid">
+      <h2>Tạo sản phẩm</h2>
+      <label>SKU <input name="sku" required placeholder="BEV-001" /></label>
+      <label>Tên <input name="name" required placeholder="Nước dừa Bến Tre" /></label>
+      <label>Danh mục <select name="categoryId" required></select></label>
+      <label>Đơn vị <input name="unit" value="kg" /></label>
+      <label>Giá (VND) <input name="price" type="number" min="0" required value="15000" /></label>
+      <label>Tồn ban đầu <input name="quantity" type="number" min="0" value="0" /></label>
+      <label>Mức đặt lại <input name="reorderLevel" type="number" min="0" value="10" /></label>
+      <label>Hạn sử dụng <input name="expiryDate" type="date" /></label>
+      <label class="span2">Mô tả <input name="description" /></label>
+      <p id="create-error" class="error span2" hidden></p>
+      <div class="span2 toolbar">
+        <button value="cancel" formnovalidate>Huỷ</button>
+        <button id="create-submit" class="primary" value="default">Tạo</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

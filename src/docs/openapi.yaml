@@ -1,0 +1,598 @@
+openapi: 3.1.0
+info:
+  title: FreshStock RESTful API
+  version: 1.0.0
+  description: |
+    Demo **RESTful Web Service** cho bài tiểu luận giữa kỳ: API quản lý kho thực phẩm.
+
+    **Cách thử nhanh trong Swagger UI**
+    1. Gọi `POST /auth/login` với một tài khoản mẫu (admin / staff / viewer).
+    2. Copy `accessToken`, bấm nút **Authorize** ở góc phải và dán vào.
+    3. Gọi các endpoint còn lại.
+
+    | Vai trò | Email | Mật khẩu | Quyền |
+    |---|---|---|---|
+    | admin | admin@freshstock.local | Admin@123 | Toàn quyền, xoá, quản lý user |
+    | staff | staff@freshstock.local | Staff@123 | Tạo/sửa sản phẩm, nhập/xuất kho |
+    | viewer | viewer@freshstock.local | Viewer@123 | Chỉ đọc |
+
+    Mọi lỗi trả về theo chuẩn **RFC 9457 Problem Details** (`application/problem+json`).
+servers:
+  - url: /api/v1
+tags:
+  - name: Auth
+    description: Đăng ký, đăng nhập, JWT access token + refresh token (rotation)
+  - name: Products
+    description: CRUD sản phẩm, lọc/sắp xếp/phân trang, ETag, CSV
+  - name: Stock movements
+    description: Tài nguyên con - lịch sử nhập/xuất kho của một sản phẩm
+  - name: Categories
+  - name: Users
+    description: Quản trị người dùng (chỉ admin)
+security:
+  - bearerAuth: []
+
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Đăng ký tài khoản mới (luôn có vai trò viewer)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterRequest" }
+      responses:
+        "201":
+          description: Tạo tài khoản thành công, trả token luôn
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenResponse" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Đăng nhập, nhận access token (JWT) và refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+            examples:
+              admin: { value: { email: admin@freshstock.local, password: Admin@123 } }
+              staff: { value: { email: staff@freshstock.local, password: Staff@123 } }
+              viewer: { value: { email: viewer@freshstock.local, password: Viewer@123 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { description: Quá nhiều lần đăng nhập (rate limit 10 lần / 15 phút) }
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Đổi refresh token lấy cặp token mới (token cũ bị thu hồi)
+      description: Nếu một refresh token đã bị thu hồi được dùng lại, server coi là bị đánh cắp và thu hồi mọi phiên của user.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TokenResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Thu hồi refresh token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RefreshRequest" }
+      responses:
+        "204": { description: Đã đăng xuất }
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Thông tin user đang đăng nhập
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /products:
+    get:
+      tags: [Products]
+      summary: Danh sách sản phẩm (lọc, sắp xếp, phân trang, chọn trường)
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: Tìm theo tên / SKU / mô tả }
+        - { name: categoryId, in: query, schema: { type: integer } }
+        - { name: minPrice, in: query, schema: { type: number } }
+        - { name: maxPrice, in: query, schema: { type: number } }
+        - { name: lowStock, in: query, schema: { type: boolean }, description: Chỉ lấy hàng sắp hết (quantity <= reorderLevel) }
+        - { name: expiringInDays, in: query, schema: { type: integer }, description: Hàng hết hạn trong N ngày tới }
+        - name: sort
+          in: query
+          schema: { type: string, example: "-price,name" }
+          description: "Danh sách trường, cách nhau dấu phẩy; tiền tố '-' = giảm dần. Cho phép: name, sku, price, quantity, expiryDate, createdAt, updatedAt"
+        - { name: fields, in: query, schema: { type: string, example: "id,name,price" }, description: Sparse fieldset }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          description: OK. Header `Link` (RFC 8288) và `X-Total-Count` chứa thông tin phân trang.
+          headers:
+            X-Total-Count: { schema: { type: integer } }
+            Link: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Product" } }
+                  meta: { $ref: "#/components/schemas/PageMeta" }
+                  _links: { type: object }
+            text/csv:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "406": { description: Accept header không hỗ trợ }
+    post:
+      tags: [Products]
+      summary: Tạo sản phẩm (staff, admin)
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductCreate" }
+      responses:
+        "201":
+          description: Đã tạo. Header `Location` trỏ tới tài nguyên mới.
+          headers:
+            Location: { schema: { type: string } }
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "415": { description: Content-Type không phải application/json }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /products/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      tags: [Products]
+      summary: Chi tiết sản phẩm (hỗ trợ ETag / If-None-Match)
+      parameters:
+        - { name: If-None-Match, in: header, schema: { type: string }, description: Gửi ETag đã có để nhận 304 nếu không đổi }
+      responses:
+        "200":
+          description: OK
+          headers:
+            ETag: { schema: { type: string, example: '"3-v2-staff"' } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        "304": { description: Not Modified - client dùng lại bản cache }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Products]
+      summary: Thay thế toàn bộ sản phẩm (staff, admin)
+      parameters:
+        - { $ref: "#/components/parameters/IfMatch" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductReplace" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    patch:
+      tags: [Products]
+      summary: Cập nhật một phần (staff, admin)
+      parameters:
+        - { $ref: "#/components/parameters/IfMatch" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductPatch" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "412": { $ref: "#/components/responses/PreconditionFailed" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+    delete:
+      tags: [Products]
+      summary: Xoá sản phẩm (admin)
+      parameters:
+        - { $ref: "#/components/parameters/IfMatch" }
+      responses:
+        "204": { description: Đã xoá }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /products/{id}/stock-movements:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      tags: [Stock movements]
+      summary: Lịch sử nhập/xuất kho của sản phẩm
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/StockMovement" } }
+                  meta: { $ref: "#/components/schemas/PageMeta" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [Stock movements]
+      summary: Nhập (IN) hoặc xuất (OUT) kho (staff, admin)
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StockMovementCreate" }
+      responses:
+        "201":
+          description: Đã ghi nhận
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StockMovement" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Không đủ hàng để xuất }
+        "422": { $ref: "#/components/responses/ValidationError" }
+  /products/{id}/stock-movements/{movementId}:
+    get:
+      tags: [Stock movements]
+      summary: Chi tiết một lần nhập/xuất
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { name: movementId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StockMovement" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /categories:
+    get:
+      tags: [Categories]
+      summary: Danh sách danh mục
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Categories]
+      summary: Tạo danh mục (staff, admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CategoryInput" }
+      responses:
+        "201":
+          description: Đã tạo
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Category" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /categories/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      tags: [Categories]
+      summary: Chi tiết danh mục
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Category" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [Categories]
+      summary: Cập nhật danh mục (staff, admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CategoryInput" }
+      responses:
+        "200": { description: OK }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Categories]
+      summary: Xoá danh mục (admin). 409 nếu còn sản phẩm.
+      responses:
+        "204": { description: Đã xoá }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /users:
+    get:
+      tags: [Users]
+      summary: Danh sách user (admin)
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200": { description: OK }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /users/{id}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      tags: [Users]
+      summary: Chi tiết user (admin)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+    patch:
+      tags: [Users]
+      summary: Đổi vai trò user (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [admin, staff, viewer] }
+      responses:
+        "200": { description: OK }
+        "409": { description: Không thể tự đổi vai trò của chính mình }
+    delete:
+      tags: [Users]
+      summary: Xoá user (admin)
+      responses:
+        "204": { description: Đã xoá }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
+    IfMatch:
+      name: If-Match
+      in: header
+      schema: { type: string, example: '"1-v1-staff"' }
+      description: ETag của bản client đang có; sai lệch => 412 (chống lost update)
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      schema: { type: string, example: 3f1c2a9e-6b1d-4c5e-9e0a-7f2b8c1d0e11 }
+      description: Gửi lại cùng key => nhận lại response cũ, không tạo bản ghi trùng
+  responses:
+    BadRequest:
+      description: Tham số không hợp lệ
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Unauthorized:
+      description: Thiếu / sai / hết hạn token
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Forbidden:
+      description: Không đủ quyền (vai trò)
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    NotFound:
+      description: Không tìm thấy
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    Conflict:
+      description: Xung đột trạng thái (trùng, đang được dùng, ...)
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    PreconditionFailed:
+      description: If-Match không khớp ETag hiện tại
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+    ValidationError:
+      description: Dữ liệu không hợp lệ
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+  schemas:
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details
+      properties:
+        type: { type: string, example: "https://freshstock.local/problems/validation-error" }
+        title: { type: string, example: Unprocessable Content }
+        status: { type: integer, example: 422 }
+        detail: { type: string, example: Invalid body }
+        instance: { type: string, example: /api/v1/products }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: admin@freshstock.local }
+        password: { type: string, example: Admin@123 }
+    RegisterRequest:
+      type: object
+      required: [email, name, password]
+      properties:
+        email: { type: string, format: email }
+        name: { type: string }
+        password: { type: string, description: "≥ 8 ký tự, có chữ hoa, chữ thường, chữ số" }
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string }
+    TokenResponse:
+      type: object
+      properties:
+        tokenType: { type: string, example: Bearer }
+        accessToken: { type: string, description: JWT HS256 }
+        expiresIn: { type: integer, example: 900 }
+        refreshToken: { type: string }
+        user: { $ref: "#/components/schemas/User" }
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        name: { type: string }
+        role: { type: string, enum: [admin, staff, viewer] }
+        createdAt: { type: string, format: date-time }
+    Category:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        description: { type: string }
+        productCount: { type: integer }
+        _links: { type: object }
+    CategoryInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, example: Đồ uống }
+        description: { type: string }
+    Product:
+      type: object
+      properties:
+        id: { type: integer }
+        sku: { type: string }
+        name: { type: string }
+        description: { type: string }
+        category:
+          type: object
+          properties:
+            id: { type: integer }
+            name: { type: string }
+        unit: { type: string }
+        price: { type: number }
+        quantity: { type: integer, description: Chỉ thay đổi qua stock-movements }
+        reorderLevel: { type: integer }
+        lowStock: { type: boolean }
+        expiryDate: { type: [string, "null"], format: date }
+        version: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        _links: { type: object }
+        _actions: { type: object, description: Các hành động user hiện tại được phép làm (HATEOAS) }
+    ProductCreate:
+      type: object
+      required: [sku, name, categoryId, price]
+      additionalProperties: false
+      properties:
+        sku: { type: string, example: BEV-001 }
+        name: { type: string, example: Nước dừa Bến Tre }
+        description: { type: string }
+        categoryId: { type: integer, example: 1 }
+        unit: { type: string, example: chai }
+        price: { type: number, example: 15000 }
+        quantity: { type: integer, example: 50, description: Tồn kho ban đầu }
+        reorderLevel: { type: integer, example: 10 }
+        expiryDate: { type: [string, "null"], format: date, example: "2026-12-31" }
+    ProductReplace:
+      type: object
+      required: [sku, name, description, categoryId, unit, price, reorderLevel, expiryDate]
+      additionalProperties: false
+      properties:
+        sku: { type: string }
+        name: { type: string }
+        description: { type: string }
+        categoryId: { type: integer }
+        unit: { type: string }
+        price: { type: number }
+        reorderLevel: { type: integer }
+        expiryDate: { type: [string, "null"], format: date }
+    ProductPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        sku: { type: string }
+        name: { type: string }
+        description: { type: string }
+        categoryId: { type: integer }
+        unit: { type: string }
+        price: { type: number, example: 30000 }
+        reorderLevel: { type: integer }
+        expiryDate: { type: [string, "null"], format: date }
+    StockMovement:
+      type: object
+      properties:
+        id: { type: integer }
+        productId: { type: integer }
+        type: { type: string, enum: [IN, OUT] }
+        quantity: { type: integer }
+        balance: { type: integer, description: Tồn kho sau giao dịch }
+        note: { type: string }
+        createdBy:
+          type: object
+          properties:
+            id: { type: integer }
+            name: { type: string }
+        createdAt: { type: string, format: date-time }
+        _links: { type: object }
+    StockMovementCreate:
+      type: object
+      required: [type, quantity]
+      additionalProperties: false
+      properties:
+        type: { type: string, enum: [IN, OUT] }
+        quantity: { type: integer, minimum: 1, example: 10 }
+        note: { type: string, example: Xuất cho cửa hàng Quận 1 }
+    PageMeta:
+      type: object
+      properties:
+        page: { type: integer }
+        limit: { type: integer }
+        total: { type: integer }
+        totalPages: { type: integer }
