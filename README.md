@@ -1,5 +1,9 @@
 # FreshStock — RESTful Web Service Demo
 
+**[Mở bản demo](https://freshstock-lth862006.onrender.com/)** · [Thử API trên Swagger UI](https://freshstock-lth862006.onrender.com/api-docs/)
+
+Chọn **viewer** để xem kho hoặc **staff** để thử nhập xuất. Bản demo dùng chung dữ liệu mẫu cho mọi người và khôi phục dữ liệu ban đầu mỗi khi máy chủ khởi động lại. Sau một thời gian không hoạt động, trang có thể mất khoảng một phút để mở.
+
 Demo cho tiểu luận giữa kỳ, đề tài **RESTful Web Services**: một API quản lý kho thực phẩm (sản phẩm, danh mục, nhập/xuất kho, người dùng) được bảo mật bằng **JWT**, kèm front-end web, tài liệu **OpenAPI/Swagger**, bộ **Postman collection**, **test tự động** và một endpoint **GraphQL** để so sánh với REST.
 
 ## Tổng quan giao diện
