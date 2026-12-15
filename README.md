@@ -2,6 +2,35 @@
 
 Demo cho tiểu luận giữa kỳ, đề tài **RESTful Web Services**: một API quản lý kho thực phẩm (sản phẩm, danh mục, nhập/xuất kho, người dùng) được bảo mật bằng **JWT**, kèm front-end web, tài liệu **OpenAPI/Swagger**, bộ **Postman collection**, **test tự động** và một endpoint **GraphQL** để so sánh với REST.
 
+## Tổng quan giao diện
+
+![Bảng tồn kho với bộ lọc, cảnh báo sắp hết hàng và HTTP Inspector](docs/screenshots/inventory.png)
+
+Chọn một sản phẩm để xem lịch sử nhập xuất. Khung **HTTP Inspector** bên phải ghi lại các yêu cầu API và mã trạng thái tương ứng.
+
+<details>
+<summary>Xem chi tiết nhập xuất kho, so sánh REST với GraphQL và tài liệu Swagger</summary>
+
+### Nhập và xuất kho
+
+Nhân viên có thể ghi nhận số lượng nhập hoặc xuất và đối chiếu số tồn sau mỗi giao dịch.
+
+![Chi tiết cải thìa Đà Lạt, biểu mẫu nhập xuất và lịch sử tồn kho](docs/screenshots/stock.png)
+
+### REST và GraphQL
+
+Trong lần chạy mẫu này, để lấy các sản phẩm sắp hết cùng danh mục và giao dịch gần nhất, giao diện gửi 6 yêu cầu REST hoặc 1 truy vấn GraphQL.
+
+![Kết quả REST và GraphQL đặt cạnh nhau cùng danh sách yêu cầu HTTP](docs/screenshots/comparison.png)
+
+### Swagger UI
+
+Mở `/api-docs` để xem các endpoint và thử gọi API với tài khoản mẫu.
+
+![Tài liệu OpenAPI và thao tác đăng nhập trên Swagger UI](docs/screenshots/swagger.png)
+
+</details>
+
 ## Giới thiệu
 
 ### Trang web làm gì?

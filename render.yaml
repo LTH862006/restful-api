@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: freshstock-lth862006
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DB_FILE
+        value: ':memory:'
